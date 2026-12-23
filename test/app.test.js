@@ -438,6 +438,69 @@ test('older issues without a title can still be edited', async () => {
   await admin.post(`/issues/${id}/delete`, {}, `/issues/${id}/edit`);
 });
 
+test('issues have searchable numbers and can be linked as recurrences', async () => {
+  const fields = {
+    poster_name: 'Sam',
+    status: 'resolved',
+    department_ids: String(departmentId('Audio')),
+    issue_html: '<p>Buzz in the monitors</p>',
+    resolution_html: ''
+  };
+  const newestId = () => {
+    const database = liveDb();
+    try {
+      return database.prepare('SELECT id FROM issues ORDER BY id DESC').get().id;
+    } finally {
+      database.close();
+    }
+  };
+  const create = async (extra) => {
+    const response = await admin.postMultipart('/issues', { ...fields, ...extra });
+    assert.equal(response.status, 302);
+    return newestId();
+  };
+  const save = (id, extra) => admin.postMultipart(`/issues/${id}`, { ...fields, ...extra }, [], `/issues/${id}/edit`);
+  const card = async (id) => {
+    const { text, total } = await dashboard(admin, `?q=%23${id}`);
+    assert.equal(total, 1, `#${id} finds only that issue`);
+    assert.match(text, new RegExp(`class="issue-number"[^>]*>#${id}</a>`));
+    return text;
+  };
+
+  const first = await create({ title: 'Monitor buzz' });
+  const second = await create({ title: 'Monitor buzz again', link_to: `#${first} · Monitor buzz` });
+  const third = await create({ title: 'Mentions a number', issue_html: `<p>See #${first}</p>` });
+  assert.match(await card(first), new RegExp(`Came back as</span>\\s*<a href="[^"]*%23${second}">#${second} Monitor buzz again</a>`));
+  assert.match(await card(second), new RegExp(`Recurrence of</span>\\s*<a href="[^"]*%23${first}">#${first} Monitor buzz</a>`));
+  assert.match((await dashboard(admin, `?q=${first}`)).text, /Mentions a number/, 'a bare number also searches text');
+  assert.equal((await dashboard(admin, '?q=%23999999')).total, 0);
+
+  // Existing issues can be linked from either one, several at a time.
+  assert.equal((await save(first, { title: 'Monitor buzz', link_to: `${second}, #${third}` })).status, 302);
+  assert.match(await card(third), new RegExp(`Recurrence of</span>\\s*<a [^>]*>#${first} `));
+
+  for (const [linkTo, message] of [
+    ['#999999', /There is no issue #999999 to link to/],
+    [`#${first}`, /An issue cannot be linked to itself/],
+    ['the buzz one', /choose it from the list or type its number/]
+  ]) {
+    const rejected = await save(first, { title: 'Kept title', link_to: linkTo, unlink_ids: String(second) });
+    assert.equal(rejected.status, 422);
+    const text = await rejected.text();
+    assert.match(text, message);
+    assert.ok(text.includes(`value="${linkTo}"`), 'what was typed is kept');
+    assert.match(text, new RegExp(`name="unlink_ids" value="${second}"[^>]* checked`));
+  }
+
+  assert.equal((await save(second, { title: 'Monitor buzz again', unlink_ids: String(first) })).status, 302);
+  assert.doesNotMatch(await card(second), /class="issue-links"/);
+
+  await admin.post(`/issues/${third}/delete`, {}, `/issues/${third}/edit`);
+  assert.doesNotMatch(await card(first), /class="issue-links"/, 'deleting an issue removes its links');
+  await admin.post(`/issues/${second}/delete`, {}, `/issues/${second}/edit`);
+  await admin.post(`/issues/${first}/delete`, {}, `/issues/${first}/edit`);
+});
+
 test('editor formatting survives saving, and edits show who submitted', async () => {
   const response = await admin.postMultipart('/issues', {
     title: 'Channel 4 hum',
@@ -868,6 +931,16 @@ test('a department used by a how-to cannot be deleted', async () => {
 let backupPath;
 
 test('backups leave out this server\'s session secret', async () => {
+  assert.equal((await admin.postMultipart('/issues', {
+    title: 'Stand fell over again',
+    poster_name: 'Alex',
+    status: 'pending',
+    department_ids: String(departmentId('Audio')),
+    issue_html: '<p>Same one</p>',
+    resolution_html: '',
+    link_to: `#${issueId}`
+  })).status, 302);
+
   const secret = setting('session_secret');
   await admin.post('/settings/backups/run', {});
   const [backupName] = backupFiles();
@@ -885,6 +958,7 @@ test('backups leave out this server\'s session secret', async () => {
   assert.equal([...entries.keys()].filter((name) => name.startsWith('library/')).length, 2);
   assert.ok(![...entries.keys()].some((name) => name.startsWith('uploads/library')));
   assert.equal(records.library_files.length, 2);
+  assert.equal(records.issue_links.length, 1);
   assert.equal(records.howtos.length, 1);
   assert.equal(records.howto_steps.length, 3);
   assert.equal(records.howto_images.length, 2);
@@ -906,6 +980,7 @@ test('restoring a zip saves the current data first and keeps you signed in', asy
   assert.ok(backupFiles().some((name) => name.endsWith('-pre-restore.zip')));
   assert.equal((await dashboard(admin, '?q=First')).total, 1);
   assert.equal((await dashboard(admin, '?q=Broken')).total, 1, 'the title comes back from the backup');
+  assert.match((await dashboard(admin, `?q=%23${issueId}`)).text, /Came back as<\/span>\s*<a [^>]*>#\d+ Stand fell over again</, 'links come back too');
 
   const database = liveDb();
   const attachment = database.prepare('SELECT filename FROM attachments').get();
@@ -945,6 +1020,7 @@ test('a hostile backup cannot inject scripts, HTML files, or secrets', async () 
       resolution_html: '<img src=x onerror=alert(2)>'
     }],
     issue_departments: [{ issue_id: 1, department_id: 1 }],
+    issue_links: [{ earlier_issue_id: 1, later_issue_id: 99 }, { earlier_issue_id: 1, later_issue_id: 1 }, null],
     attachments: [{
       id: 1,
       issue_id: 1,

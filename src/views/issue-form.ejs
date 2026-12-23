@@ -2,8 +2,8 @@
 
 <section class="page-heading">
   <div>
-    <p class="eyebrow"><%= mode === 'create' ? 'New log entry' : `Entry #${issue.id}` %></p>
-    <h1><%= title %></h1>
+    <p class="eyebrow"><%= mode === 'create' ? 'New log entry' : `Issue #${issue.id}` %></p>
+    <h1><%= mode === 'create' ? title : 'Edit Issue' %></h1>
     <% if (mode === 'edit') { %>
       <p class="meta-line">Submitted <%- localTime(issue.created_at) %> · Updated <%- localTime(issue.updated_at) %></p>
     <% } %>
@@ -74,6 +74,30 @@
       value: issue.resolution_html,
       placeholder: 'Add the fix or leave blank'
     }) %>
+  </div>
+
+  <div class="field">
+    <label for="link_to">Has this happened before?</label>
+    <% if (links.length > 0) { %>
+      <ul class="linked-issues">
+        <% links.forEach((link) => { %>
+          <li>
+            <span class="linked-issue-name"><%= link.earlier ? 'Recurrence of' : 'Came back as' %> <a href="<%= urlFor(`/?q=%23${link.id}`) %>" target="_blank" rel="noopener">#<%= link.id %> <%= link.label %></a></span>
+            <label class="checkbox-line">
+              <input type="checkbox" name="unlink_ids" value="<%= link.id %>" aria-label="Unlink issue <%= link.id %>" <%= (issue.unlink_ids || []).includes(link.id) ? 'checked' : '' %>>
+              Unlink
+            </label>
+          </li>
+        <% }) %>
+      </ul>
+    <% } %>
+    <input id="link_to" name="link_to" type="text" value="<%= issue.link_to || '' %>" maxlength="200" list="link_suggestions" autocomplete="off" placeholder="e.g. #11" aria-describedby="link_to_hint">
+    <datalist id="link_suggestions">
+      <% linkSuggestions.forEach((suggestion) => { %>
+        <option value="<%= suggestion %>"></option>
+      <% }) %>
+    </datalist>
+    <p class="field-hint" id="link_to_hint">Link the other issue so both show it came back. Search by title, or type issue numbers separated by commas.</p>
   </div>
 
   <% if (attachments.length > 0) { %>

@@ -612,12 +612,78 @@ select:focus,
   box-shadow: var(--shadow);
 }
 
-.issue-title {
+.issue-head {
   grid-column: 1 / -1;
-  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
   padding: 4px 4px 0;
+}
+
+.issue-number {
+  flex: none;
+  color: var(--accent);
+  font-size: 1.1rem;
+  font-weight: 850;
+  text-decoration: none;
+}
+
+.issue-number:hover {
+  text-decoration: underline;
+}
+
+.issue-title {
+  min-width: 0;
+  margin: 0;
   font-size: 1.1rem;
   overflow-wrap: anywhere;
+}
+
+.issue-links {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--warm) 48%, transparent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--warm) 10%, transparent);
+  font-size: 0.92rem;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.issue-link-kind {
+  color: var(--warm);
+  font-weight: 850;
+}
+
+.linked-issues {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.linked-issues li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-strong);
+}
+
+.linked-issue-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.linked-issues .checkbox-line {
+  flex: none;
 }
 
 .date-cell,

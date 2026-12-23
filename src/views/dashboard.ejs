@@ -14,7 +14,7 @@
   <div class="field search-field">
     <label for="q">Search</label>
     <div class="search-row">
-      <input id="q" name="q" type="search" value="<%= filters.q %>" placeholder="Search issues, resolutions, departments" enterkeyhint="search">
+      <input id="q" name="q" type="search" value="<%= filters.q %>" placeholder="Search issues, #numbers, departments" enterkeyhint="search">
       <button class="secondary-button filter-toggle" type="button" data-filter-toggle aria-expanded="<%= filtersChanged %>">Filters</button>
     </div>
   </div>
@@ -71,10 +71,25 @@
   <section class="issue-list" aria-label="Issue log results">
     <% issues.forEach((issue) => {
       const attachments = attachmentsByIssue.get(issue.id) || [];
+      const links = linksByIssue.get(issue.id) || [];
     %>
       <article class="issue-card">
-        <% if (issue.title) { %>
-          <h2 class="issue-title"><%= issue.title %></h2>
+        <header class="issue-head">
+          <a class="issue-number" href="<%= urlFor(`/?q=%23${issue.id}`) %>" aria-label="Issue number <%= issue.id %>">#<%= issue.id %></a>
+          <% if (issue.title) { %>
+            <h2 class="issue-title"><%= issue.title %></h2>
+          <% } %>
+        </header>
+        <% if (links.length > 0) { %>
+          <ul class="issue-links" aria-label="Linked issues">
+            <% links.forEach((link) => { %>
+              <li>
+                <span class="issue-link-kind"><%= link.earlier ? 'Recurrence of' : 'Came back as' %></span>
+                <a href="<%= urlFor(`/?q=%23${link.id}`) %>">#<%= link.id %> <%= link.label %></a>
+                <span class="muted">(<%= link.status === 'resolved' ? 'Resolved' : 'Pending' %>)</span>
+              </li>
+            <% }) %>
+          </ul>
         <% } %>
         <section class="date-cell">
           <span class="status-pill status-<%= issue.status === 'resolved' ? 'resolved' : 'pending' %>"><%= issue.status === 'resolved' ? 'Resolved' : 'Pending' %></span>

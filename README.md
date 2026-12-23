@@ -10,6 +10,7 @@ A simple self-hosted issue-and-resolution log for church production teams. It is
 - Single shared password, no user accounts
 - Dark theme by default, with a light option
 - Search, department filter, sorting, page-size controls, and pagination, plus a button for each department with its issue count
+- A number on every issue (#11) that never changes and can be searched, and links between issues so a problem that comes back points to the earlier fix
 - Issue title, submitter name, multi-department issue tagging, and pending/resolved status
 - WYSIWYG issue and resolution editors with bold, italic, underline, lists, and links; typing "- " or "1. " starts a list, and text pasted from Word or Google Docs keeps its basic formatting
 - Screenshot/file attachments for images and PDFs; paste a screenshot straight into the editor to attach it
@@ -86,7 +87,7 @@ Docker Compose stores app data in local folders:
 
 The app container uses `/data/db`, `/data/uploads`, `/data/logo`, and `/data/backups` internally.
 
-Settings includes a full zip backup tool. The backup contains a SQLite snapshot, app settings, departments, issues, how-tos, uploaded attachments and how-to screenshots, Library files, and logo files. Keep backup files private because they include the stored shared-password hash. Backups never include this server's session secret, so a leaked backup cannot be used to forge a login.
+Settings includes a full zip backup tool. The backup contains a SQLite snapshot, app settings, departments, issues and their links, how-tos, uploaded attachments and how-to screenshots, Library files, and logo files. Keep backup files private because they include the stored shared-password hash. Backups never include this server's session secret, so a leaked backup cannot be used to forge a login.
 
 ## Docker Compose Example
 
@@ -204,6 +205,12 @@ The **Library** page holds files your teams always need, such as stage plots, in
 - Edit a file's name, department, or description, or replace it with a new version while keeping the same link
 
 Library files are stored in `storage/uploads/library`, so existing Docker Compose setups keep them without any changes, and they are included in full backups.
+
+## Issue Numbers and Links
+
+Every issue has its own number, shown at the top of its card. Search for `#11` to go straight to issue 11.
+
+When a problem comes back, log it as a new issue and fill in **Has this happened before?** with the earlier issue. You can also link two existing issues by editing either one. The newer issue then shows "Recurrence of #11" and the older one shows "Came back as #15", each linking to the other. To remove a link, edit either issue and tick **Unlink**.
 
 ## On Phones
 
