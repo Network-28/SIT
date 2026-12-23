@@ -1,13 +1,13 @@
 {
   "name": "simple-issue-tracker",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "A simple self-hosted issue-and-resolution log for church production teams.",
   "main": "src/server.js",
   "license": "MIT",
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "check": "node --check src/server.js && node --check src/db.js && node --check src/sanitize.js && node --check src/library.js && node --check src/howtos.js && node --check src/public/js/app.js",
+    "check": "node --check src/server.js && node --check src/db.js && node --check src/sanitize.js && node --check src/library.js && node --check src/howtos.js && node --check src/issue-links.js && node --check src/public/js/app.js",
     "test": "node --test"
   },
   "engines": {

@@ -41,6 +41,7 @@ const {
   buildPreview
 } = require('./library');
 const howtos = require('./howtos');
+const issueLinks = require('./issue-links');
 const packageInfo = require('../package.json');
 
 const app = express();
@@ -70,7 +71,7 @@ const BACKUP_FILENAME_PREFIX = 'simple-issue-tracker-backup-';
 const SCHEDULED_BACKUP_CHECK_MS = 60 * 60 * 1000;
 const SCHEDULED_BACKUP_RETENTION = 30;
 const PRE_RESTORE_BACKUP_RETENTION = 5;
-const ASSET_VERSION = '20261110-1';
+const ASSET_VERSION = '20261223-1';
 const THEME_COOKIE = 'sit_theme';
 const DEPARTMENT_SEPARATOR = '\u001f';
 // Settings that belong to this server rather than to the data, so they are never exported or restored.
@@ -782,6 +783,7 @@ function createBackupData(options = {}) {
       FROM issue_departments
       ORDER BY issue_id, department_id
     `).all(),
+    issue_links: issueLinks.exportIssueLinks(),
     attachments,
     library_files: libraryFiles,
     ...howtoRecords,
@@ -1058,6 +1060,7 @@ function readBackupDatabaseData(databasePath) {
         ORDER BY id
       `).all(),
       issue_departments: issueDepartments,
+      issue_links: issueLinks.exportIssueLinks(backupDb),
       attachments,
       library_files: libraryFiles,
       ...howtos.exportHowtoRecords(backupDb),
@@ -1294,6 +1297,7 @@ function restoreBackupData(backup, fileSource = {}) {
       db.prepare('DELETE FROM attachments').run();
       db.prepare('DELETE FROM library_files').run();
       howtos.clearHowtos();
+      db.prepare('DELETE FROM issue_links').run();
       db.prepare('DELETE FROM issue_departments').run();
       db.prepare('DELETE FROM issues').run();
       db.prepare('DELETE FROM departments').run();
@@ -1382,6 +1386,8 @@ function restoreBackupData(backup, fileSource = {}) {
           : restoredDepartmentIds[0];
         insertIssueDepartment.run(Number(issueDepartment.issue_id), departmentId);
       }
+
+      issueLinks.restoreIssueLinks(backup.issue_links);
 
       const insertAttachment = db.prepare(`
         INSERT INTO attachments (id, issue_id, filename, original_filename, mime_type, size, uploaded_at)
@@ -1488,6 +1494,8 @@ function redirectOnUploadError(target) {
 function renderIssueForm(res, options) {
   res.render('issue-form', {
     appName: APP_NAME,
+    links: options.issue.id ? issueLinks.getIssueLinks(options.issue.id) : [],
+    linkSuggestions: issueLinks.getLinkSuggestions(options.issue.id),
     ...options
   });
 }
@@ -1501,7 +1509,9 @@ function issueFromBody(req, base = {}) {
     status: normalizeStatus(body.status),
     department_ids: validDepartmentIds(selectedIdsFrom(body.department_ids)),
     issue_html: sanitizeEditorHtml(body.issue_html),
-    resolution_html: sanitizeEditorHtml(body.resolution_html)
+    resolution_html: sanitizeEditorHtml(body.resolution_html),
+    link_to: String(body.link_to || '').trim().slice(0, 200),
+    unlink_ids: selectedIdsFrom(body.unlink_ids)
   };
 }
 
@@ -1517,7 +1527,7 @@ function rerenderIssueForm(req, res, { issue, message, status = 422 }) {
     sticky: true
   };
   renderIssueForm(res, {
-    title: isEdit ? 'Edit Issue' : 'Add Issue',
+    title: isEdit ? `Edit Issue #${issue.id}` : 'Add Issue',
     mode: isEdit ? 'edit' : 'create',
     action: isEdit ? `/issues/${issue.id}` : '/issues',
     issue,
@@ -1567,7 +1577,7 @@ function issueValidationError(issue, existingIssue = null) {
   if (!textFromHtml(issue.issue_html)) {
     return 'Add the issue details before saving.';
   }
-  return '';
+  return issueLinks.parseLinkInput(issue.link_to, issue.id).error;
 }
 
 const loginFailures = new Map();
@@ -1761,10 +1771,17 @@ app.get('/', (req, res) => {
   const where = [];
   const params = [];
 
-  if (q) {
+  const issueNumber = q.match(/^#(\d+)$/);
+  if (issueNumber) {
+    // "#11" means that one issue, not text that mentions it.
+    where.push('i.id = ?');
+    params.push(Number(issueNumber[1]));
+  } else if (q) {
     const pattern = likePattern(q);
+    // "11" finds issue 11 along with any text match.
     where.push(`(
-      i.search_text LIKE ? ESCAPE '\\'
+      i.id = ?
+      OR i.search_text LIKE ? ESCAPE '\\'
       OR i.title LIKE ? ESCAPE '\\'
       OR i.poster_name LIKE ? ESCAPE '\\'
       OR EXISTS (
@@ -1774,7 +1791,7 @@ app.get('/', (req, res) => {
         WHERE sidp.issue_id = i.id AND sd.name LIKE ? ESCAPE '\\'
       )
     )`);
-    params.push(pattern, pattern, pattern, pattern);
+    params.push(/^\d+$/.test(q) ? Number(q) : 0, pattern, pattern, pattern, pattern);
   }
 
   if (department && department !== 'all') {
@@ -1817,6 +1834,7 @@ app.get('/', (req, res) => {
       department_list: String(issue.department_names || '').split(DEPARTMENT_SEPARATOR).filter(Boolean)
     }));
   const attachmentsByIssue = getAttachmentsForIssues(issues.map((issue) => issue.id));
+  const linksByIssue = issueLinks.getLinksForIssues(issues.map((issue) => issue.id));
 
   const listUrl = (targetDepartment, targetPage) => {
     const query = new URLSearchParams();
@@ -1837,6 +1855,7 @@ app.get('/', (req, res) => {
     departments: getDepartmentsWithCounts(),
     issues,
     attachmentsByIssue,
+    linksByIssue,
     departmentUrl,
     filters: {
       q,
@@ -2208,12 +2227,13 @@ app.post(
         );
 
       saveIssueDepartments(result.lastInsertRowid, issue.department_ids);
+      issueLinks.saveIssueLinks(result.lastInsertRowid, issueLinks.parseLinkInput(issue.link_to).ids);
       return result.lastInsertRowid;
     });
 
     const issueId = createIssue();
     insertAttachments(issueId, req.files);
-    setFlash(req, 'success', 'Issue added.');
+    setFlash(req, 'success', `Issue #${issueId} added.`);
     redirectTo(req, res, '/');
   }
 );
@@ -2227,7 +2247,7 @@ app.get('/issues/:id/edit', (req, res) => {
   }
 
   renderIssueForm(res, {
-    title: 'Edit Issue',
+    title: `Edit Issue #${issue.id}`,
     mode: 'edit',
     action: `/issues/${issue.id}`,
     issue,
@@ -2294,11 +2314,12 @@ app.post(
         issueId
       );
       saveIssueDepartments(issueId, issue.department_ids);
+      issueLinks.saveIssueLinks(issueId, issueLinks.parseLinkInput(issue.link_to, issueId).ids, issue.unlink_ids);
     });
     updateIssue();
     insertAttachments(issueId, req.files);
 
-    setFlash(req, 'success', 'Issue updated.');
+    setFlash(req, 'success', `Issue #${issueId} updated.`);
     redirectTo(req, res, '/');
   }
 );
